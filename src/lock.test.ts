@@ -1,5 +1,6 @@
-import {afterEach, beforeEach, expect, test, vi} from 'vitest';
-import {RWLock} from './lock.js';
+import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
+
+const {withResolvers} = Promise;
 
 /**
  * Creates a promise that resolves after [[ms]] milliseconds. Note that if you
@@ -16,243 +17,318 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-beforeEach(() => {
-  vi.useFakeTimers();
-});
+describe.each(['native', 'fallback'])('%s', (mode: 'native' | 'fallback') => {
+  let Lock: typeof import('./lock.js').Lock;
+  let RWLock: typeof import('./lock.js').RWLock;
 
-afterEach(() => {
-  vi.useRealTimers();
-});
-
-test('Multiple reads', async () => {
-  const lock = new RWLock();
-
-  const log: string[] = [];
-
-  const r1: Promise<number> = (async () => {
-    const release = await lock.read();
-    log.push('r1');
-    release();
-    return 1;
-  })();
-
-  const r2: Promise<number> = (async () => {
-    const release = await lock.read();
-    log.push('r2');
-    release();
-    return 2;
-  })();
-  const r3: Promise<void> = (async () => {
-    const release = await lock.read();
-    log.push('r3');
-    release();
-  })();
-
-  const [v1, v2, v3] = await Promise.all([r1, r2, r3]);
-  expect(v1).toBe(1);
-  expect(v2).toBe(2);
-  expect(v3).toBe(undefined);
-  expect(log).toEqual(['r1', 'r2', 'r3']);
-});
-
-test('Multiple reads with sleep', async () => {
-  const lock = new RWLock();
-
-  const log: string[] = [];
-
-  const r1: Promise<number> = (async () => {
-    const release = await lock.read();
-    await sleep(6);
-    log.push('r1');
-    release();
-    return 1;
-  })();
-  const r2: Promise<number> = (async () => {
-    const release = await lock.read();
-    await sleep(4);
-    log.push('r2');
-    release();
-    return 2;
-  })();
-  const r3: Promise<void> = (async () => {
-    const release = await lock.read();
-    await sleep(2);
-    log.push('r3');
-    release();
-  })();
-
-  await vi.runAllTimersAsync();
-
-  const [v1, v2, v3] = await Promise.all([r1, r2, r3]);
-  expect(v1).toBe(1);
-  expect(v2).toBe(2);
-  expect(v3).toBe(undefined);
-
-  expect(log).toEqual(['r3', 'r2', 'r1']);
-});
-
-test('Multiple write', async () => {
-  const lock = new RWLock();
-
-  const log: string[] = [];
-
-  const w1: Promise<number> = (async () => {
-    const release = await lock.write();
-    log.push('w1a');
-    await sleep(6);
-    log.push('w1b');
-    release();
-    return 1;
-  })();
-  const w2: Promise<number> = (async () => {
-    const release = await lock.write();
-    log.push('w2a');
-    await sleep(4);
-    log.push('w2b');
-    release();
-    return 2;
-  })();
-  const w3: Promise<void> = (async () => {
-    const release = await lock.write();
-    log.push('w3a');
-    await sleep(2);
-    log.push('w3b');
-    release();
-  })();
-
-  await vi.runAllTimersAsync();
-
-  const [v1, v2, v3] = await Promise.all([w1, w2, w3]);
-  expect(v1).toBe(1);
-  expect(v2).toBe(2);
-  expect(v3).toBe(undefined);
-
-  expect(log).toEqual(['w1a', 'w1b', 'w2a', 'w2b', 'w3a', 'w3b']);
-});
-
-test('Write then read', async () => {
-  const lock = new RWLock();
-
-  const log: string[] = [];
-
-  const w1: Promise<number> = (async () => {
-    const release = await lock.write();
-    log.push('w1a');
-    await sleep(6);
-    log.push('w1b');
-    release();
-    return 1;
-  })();
-  const r2: Promise<number> = (async () => {
-    const release = await lock.read();
-    log.push('r2a');
-    await sleep(4);
-    log.push('r2b');
-    release();
-    return 2;
-  })();
-  const r3: Promise<void> = (async () => {
-    const release = await lock.read();
-    log.push('r3a');
-    await sleep(2);
-    log.push('r3b');
-    release();
-  })();
-
-  await vi.runAllTimersAsync();
-
-  const [v1, v2, v3] = await Promise.all([w1, r2, r3]);
-  expect(v1).toBe(1);
-  expect(v2).toBe(2);
-  expect(v3).toBe(undefined);
-
-  expect(log).toEqual(['w1a', 'w1b', 'r2a', 'r3a', 'r3b', 'r2b']);
-});
-
-test('Reads then writes', async () => {
-  const lock = new RWLock();
-
-  const log: string[] = [];
-
-  const r1: Promise<number> = (async () => {
-    const release = await lock.read();
-    log.push('r1a');
-    await sleep(8);
-    log.push('r1b');
-    release();
-    return 1;
-  })();
-  const r2: Promise<number> = (async () => {
-    const release = await lock.read();
-    log.push('r2a');
-    await sleep(6);
-    log.push('r2b');
-    release();
-    return 2;
-  })();
-  const w3: Promise<void> = (async () => {
-    const release = await lock.write();
-    log.push('w3a');
-    await sleep(4);
-    log.push('w3b');
-    release();
-  })();
-  const w4: Promise<number> = (async () => {
-    const release = await lock.write();
-    log.push('w4a');
-    await sleep(2);
-    log.push('w4b');
-    release();
-    return 4;
-  })();
-
-  await vi.runAllTimersAsync();
-
-  const [v1, v2, v3, v4] = await Promise.all([r1, r2, w3, w4]);
-  expect(v1).toBe(1);
-  expect(v2).toBe(2);
-  expect(v3).toBe(undefined);
-  expect(v4).toBe(4);
-
-  expect(log).toEqual(['r1a', 'r2a', 'r2b', 'r1b', 'w3a', 'w3b', 'w4a', 'w4b']);
-});
-
-test('Reads then writes (withRead)', async () => {
-  const lock = new RWLock();
-
-  const log: string[] = [];
-
-  const r1: Promise<number> = lock.withRead(async () => {
-    log.push('r1a');
-    await sleep(8);
-    log.push('r1b');
-    return 1;
-  });
-  const r2: Promise<number> = lock.withRead(async () => {
-    log.push('r2a');
-    await sleep(6);
-    log.push('r2b');
-    return 2;
-  });
-  const w3: Promise<void> = lock.withWrite(async () => {
-    log.push('w3a');
-    await sleep(4);
-    log.push('w3b');
-  });
-  const w4: Promise<number> = lock.withWrite(async () => {
-    log.push('w4a');
-    await sleep(2);
-    log.push('w4b');
-    return 4;
+  beforeEach(async () => {
+    vi.useFakeTimers();
+    if (mode === 'fallback') {
+      // @ts-expect-error Simulate runtimes without Promise.withResolvers.
+      Promise.withResolvers = undefined;
+    }
+    vi.resetModules();
+    ({Lock, RWLock} = await import('./lock.js'));
   });
 
-  await vi.runAllTimersAsync();
+  afterEach(() => {
+    Promise.withResolvers = withResolvers;
+    vi.useRealTimers();
+  });
 
-  const [v1, v2, v3, v4] = await Promise.all([r1, r2, w3, w4]);
-  expect(v1).toBe(1);
-  expect(v2).toBe(2);
-  expect(v3).toBe(undefined);
-  expect(v4).toBe(4);
+  test('Lock serializes callbacks', async () => {
+    const lock = new Lock();
+    const log: string[] = [];
+    const results = [1, 2, 3].map(value =>
+      lock.withLock(async () => {
+        log.push(`start ${value}`);
+        await sleep(1);
+        log.push(`end ${value}`);
+        return value;
+      }),
+    );
 
-  expect(log).toEqual(['r1a', 'r2a', 'r2b', 'r1b', 'w3a', 'w3b', 'w4a', 'w4b']);
+    await vi.runAllTimersAsync();
+    expect(await Promise.all(results)).toEqual([1, 2, 3]);
+    expect(log).toEqual([
+      'start 1',
+      'end 1',
+      'start 2',
+      'end 2',
+      'start 3',
+      'end 3',
+    ]);
+  });
+
+  test('withLock releases after a rejected callback', async () => {
+    const lock = new Lock();
+    const error = new Error('callback failed');
+    await expect(lock.withLock(() => Promise.reject(error))).rejects.toBe(
+      error,
+    );
+    await expect(lock.withLock(() => 42)).resolves.toBe(42);
+  });
+
+  test.each(['withRead', 'withWrite'] as const)(
+    '%s releases after a rejected callback',
+    async (method: 'withRead' | 'withWrite') => {
+      const lock = new RWLock();
+      const error = new Error('callback failed');
+      await expect(lock[method](() => Promise.reject(error))).rejects.toBe(
+        error,
+      );
+      await expect(lock.withWrite(() => 42)).resolves.toBe(42);
+    },
+  );
+
+  test('Multiple reads', async () => {
+    const lock = new RWLock();
+
+    const log: string[] = [];
+
+    const r1: Promise<number> = (async () => {
+      const release = await lock.read();
+      log.push('r1');
+      release();
+      return 1;
+    })();
+
+    const r2: Promise<number> = (async () => {
+      const release = await lock.read();
+      log.push('r2');
+      release();
+      return 2;
+    })();
+    const r3: Promise<void> = (async () => {
+      const release = await lock.read();
+      log.push('r3');
+      release();
+    })();
+
+    const [v1, v2, v3] = await Promise.all([r1, r2, r3]);
+    expect(v1).toBe(1);
+    expect(v2).toBe(2);
+    expect(v3).toBe(undefined);
+    expect(log).toEqual(['r1', 'r2', 'r3']);
+  });
+
+  test('Multiple reads with sleep', async () => {
+    const lock = new RWLock();
+
+    const log: string[] = [];
+
+    const r1: Promise<number> = (async () => {
+      const release = await lock.read();
+      await sleep(6);
+      log.push('r1');
+      release();
+      return 1;
+    })();
+    const r2: Promise<number> = (async () => {
+      const release = await lock.read();
+      await sleep(4);
+      log.push('r2');
+      release();
+      return 2;
+    })();
+    const r3: Promise<void> = (async () => {
+      const release = await lock.read();
+      await sleep(2);
+      log.push('r3');
+      release();
+    })();
+
+    await vi.runAllTimersAsync();
+
+    const [v1, v2, v3] = await Promise.all([r1, r2, r3]);
+    expect(v1).toBe(1);
+    expect(v2).toBe(2);
+    expect(v3).toBe(undefined);
+
+    expect(log).toEqual(['r3', 'r2', 'r1']);
+  });
+
+  test('Multiple write', async () => {
+    const lock = new RWLock();
+
+    const log: string[] = [];
+
+    const w1: Promise<number> = (async () => {
+      const release = await lock.write();
+      log.push('w1a');
+      await sleep(6);
+      log.push('w1b');
+      release();
+      return 1;
+    })();
+    const w2: Promise<number> = (async () => {
+      const release = await lock.write();
+      log.push('w2a');
+      await sleep(4);
+      log.push('w2b');
+      release();
+      return 2;
+    })();
+    const w3: Promise<void> = (async () => {
+      const release = await lock.write();
+      log.push('w3a');
+      await sleep(2);
+      log.push('w3b');
+      release();
+    })();
+
+    await vi.runAllTimersAsync();
+
+    const [v1, v2, v3] = await Promise.all([w1, w2, w3]);
+    expect(v1).toBe(1);
+    expect(v2).toBe(2);
+    expect(v3).toBe(undefined);
+
+    expect(log).toEqual(['w1a', 'w1b', 'w2a', 'w2b', 'w3a', 'w3b']);
+  });
+
+  test('Write then read', async () => {
+    const lock = new RWLock();
+
+    const log: string[] = [];
+
+    const w1: Promise<number> = (async () => {
+      const release = await lock.write();
+      log.push('w1a');
+      await sleep(6);
+      log.push('w1b');
+      release();
+      return 1;
+    })();
+    const r2: Promise<number> = (async () => {
+      const release = await lock.read();
+      log.push('r2a');
+      await sleep(4);
+      log.push('r2b');
+      release();
+      return 2;
+    })();
+    const r3: Promise<void> = (async () => {
+      const release = await lock.read();
+      log.push('r3a');
+      await sleep(2);
+      log.push('r3b');
+      release();
+    })();
+
+    await vi.runAllTimersAsync();
+
+    const [v1, v2, v3] = await Promise.all([w1, r2, r3]);
+    expect(v1).toBe(1);
+    expect(v2).toBe(2);
+    expect(v3).toBe(undefined);
+
+    expect(log).toEqual(['w1a', 'w1b', 'r2a', 'r3a', 'r3b', 'r2b']);
+  });
+
+  test('Reads then writes', async () => {
+    const lock = new RWLock();
+
+    const log: string[] = [];
+
+    const r1: Promise<number> = (async () => {
+      const release = await lock.read();
+      log.push('r1a');
+      await sleep(8);
+      log.push('r1b');
+      release();
+      return 1;
+    })();
+    const r2: Promise<number> = (async () => {
+      const release = await lock.read();
+      log.push('r2a');
+      await sleep(6);
+      log.push('r2b');
+      release();
+      return 2;
+    })();
+    const w3: Promise<void> = (async () => {
+      const release = await lock.write();
+      log.push('w3a');
+      await sleep(4);
+      log.push('w3b');
+      release();
+    })();
+    const w4: Promise<number> = (async () => {
+      const release = await lock.write();
+      log.push('w4a');
+      await sleep(2);
+      log.push('w4b');
+      release();
+      return 4;
+    })();
+
+    await vi.runAllTimersAsync();
+
+    const [v1, v2, v3, v4] = await Promise.all([r1, r2, w3, w4]);
+    expect(v1).toBe(1);
+    expect(v2).toBe(2);
+    expect(v3).toBe(undefined);
+    expect(v4).toBe(4);
+
+    expect(log).toEqual([
+      'r1a',
+      'r2a',
+      'r2b',
+      'r1b',
+      'w3a',
+      'w3b',
+      'w4a',
+      'w4b',
+    ]);
+  });
+
+  test('Reads then writes (withRead)', async () => {
+    const lock = new RWLock();
+
+    const log: string[] = [];
+
+    const r1: Promise<number> = lock.withRead(async () => {
+      log.push('r1a');
+      await sleep(8);
+      log.push('r1b');
+      return 1;
+    });
+    const r2: Promise<number> = lock.withRead(async () => {
+      log.push('r2a');
+      await sleep(6);
+      log.push('r2b');
+      return 2;
+    });
+    const w3: Promise<void> = lock.withWrite(async () => {
+      log.push('w3a');
+      await sleep(4);
+      log.push('w3b');
+    });
+    const w4: Promise<number> = lock.withWrite(async () => {
+      log.push('w4a');
+      await sleep(2);
+      log.push('w4b');
+      return 4;
+    });
+
+    await vi.runAllTimersAsync();
+
+    const [v1, v2, v3, v4] = await Promise.all([r1, r2, w3, w4]);
+    expect(v1).toBe(1);
+    expect(v2).toBe(2);
+    expect(v3).toBe(undefined);
+    expect(v4).toBe(4);
+
+    expect(log).toEqual([
+      'r1a',
+      'r2a',
+      'r2b',
+      'r1b',
+      'w3a',
+      'w3b',
+      'w4a',
+      'w4b',
+    ]);
+  });
 });
