@@ -3,7 +3,7 @@ export class Lock {
 
   async lock(): Promise<() => void> {
     const previous = this.#lockP;
-    const {promise, resolve} = Promise.withResolvers<void>();
+    const {promise, resolve} = resolver();
     this.#lockP = promise;
     await previous;
     return resolve;
@@ -22,7 +22,7 @@ export class RWLock {
   read(): Promise<() => void> {
     return this.#lock.withLock(async () => {
       await this.#writeP;
-      const {promise, resolve} = Promise.withResolvers<void>();
+      const {promise, resolve} = resolver();
       this.#readP.push(promise);
       return resolve;
     });
@@ -36,7 +36,7 @@ export class RWLock {
     return await this.#lock.withLock(async () => {
       await this.#writeP;
       await Promise.all(this.#readP);
-      const {promise, resolve} = Promise.withResolvers<void>();
+      const {promise, resolve} = resolver();
       this.#writeP = promise;
       this.#readP = [];
       return resolve;
@@ -47,6 +47,17 @@ export class RWLock {
     return run(this.write(), f);
   }
 }
+
+const resolver =
+  typeof Promise.withResolvers === 'function'
+    ? () => Promise.withResolvers<void>()
+    : () => {
+        let resolve!: () => void;
+        const promise = new Promise<void>(res => {
+          resolve = res;
+        });
+        return {promise, resolve};
+      };
 
 async function run<R>(
   p: Promise<() => void>,
